@@ -28,6 +28,7 @@ private:
     bool Locate(FVector Point, FVector2D& Screen) const;
     void Radar(const AExpeditionMode& Game, float X, float Y, float W, float H, bool bLarge);
     void Raid(const AExpeditionMode& Game);
+    void DrawWorldFog(const AExpeditionMode& Game);
     void Ship(const AExpeditionMode& Game);
     void SkillSetup(const AExpeditionMode& Game);
     void RaidSkills(const AExpeditionMode& Game, float Y);

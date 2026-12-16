@@ -13,6 +13,8 @@ class UMaterialInterface;
 class USceneComponent;
 class UStaticMesh;
 
+enum class EFogCell : uint8 { Unknown, Explored, Visible };
+
 enum class EPhase : uint8 { Ship, Raid, Debrief };
 enum class EOrder : uint8 { Follow, Hold, Attack, Use };
 enum class ESite : uint8 { Key, Relic, Alloy, Data, Cache, Medkit, Power, Shuttle, Lift, Airlock, Count };
@@ -128,6 +130,12 @@ private:
     TArray<FBeam> Beams;
     TArray<uint8> NavGrid;
 
+    static constexpr int32 FogColumns = 50;
+    static constexpr int32 FogRows = 31;
+    static constexpr double FogCellSize = 200;
+    TArray<EFogCell> Fog;
+    float UntilFogUpdate = 0;
+
     UPROPERTY()
     TObjectPtr<ACameraActor> Camera;
     UPROPERTY()
@@ -194,7 +202,9 @@ private:
     bool EquipSkill(int32 Member, int32 Slot, int32 Skill);
     bool ActivateSkill(int32 Member, int32 Slot);
     bool CanEquipSkill(int32 Member, int32 Skill) const;
-    bool IsScanned(const FUnit& Enemy) const;
+    bool CanSeePoint(FVector2D Point) const;
+    EFogCell FogAt(FVector2D Point) const;
+    void RefreshVisibility(float Delta);
     void TickShip(AExpeditionController& Controller);
     static int32 TrainingCost(int32 Rank);
     void SaveShip() const;
