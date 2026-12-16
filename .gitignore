@@ -1,0 +1,15 @@
+# Unreal Build Tool, editor and packaged output
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+Builds/
+Build/**/FileOpenOrder/
+
+# Local IDE files
+.vs/
+*.sln
+*.suo
+*.user
+*.VC.db
+*.VC.opendb

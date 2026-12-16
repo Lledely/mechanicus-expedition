@@ -1,0 +1,19 @@
+{
+  "FileVersion": 3,
+  "EngineAssociation": "5.9",
+  "Category": "Games",
+  "Description": "Single-player tactical extraction prototype.",
+  "Modules": [
+    {
+      "Name": "MechanicusExpedition",
+      "Type": "Runtime",
+      "LoadingPhase": "Default"
+    }
+  ],
+  "Plugins": [
+    {
+      "Enabled": false,
+      "Name": "AndroidFileServer"
+    }
+  ]
+}
