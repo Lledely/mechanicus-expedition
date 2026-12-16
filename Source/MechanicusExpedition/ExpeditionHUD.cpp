@@ -1,7 +1,12 @@
 #include "ExpeditionHUD.h"
 
 #include "ExpeditionMode.h"
+#include "CanvasItem.h"
 #include "Engine/Canvas.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
+#include "RenderUtils.h"
+#include "SceneView.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
 
@@ -91,7 +96,7 @@ void AExpeditionHUD::DrawHUD()
 void AExpeditionHUD::Radar(const AExpeditionMode& Game, float X, float Y, float W, float H, bool bLarge)
 {
     Frame(X, Y, W, H + 38);
-    Label(bLarge ? TEXT("КАРТА КОМПЛЕКСА") : TEXT("КАРТА  [M]"), X + 13, Y + 9, .8f, Ash);
+    Label(bLarge ? TEXT("КАРТА КОМПЛЕКСА") : TEXT("МИНИКАРТА  [M]"), X + 13, Y + 9, .8f, Ash);
     X += 13;
     Y += 32;
     W -= 26;
@@ -115,10 +120,35 @@ void AExpeditionHUD::Radar(const AExpeditionMode& Game, float X, float Y, float 
              FLinearColor(.27f, .32f, .31f));
     }
 
+    const bool bInRaid = Game.Phase == EPhase::Raid;
+    if (bInRaid)
+    {
+        const float CellWidth = W / Game.FogColumns;
+        const float CellHeight = H / Game.FogRows;
+        for (int32 Row = 0; Row < Game.FogRows; ++Row)
+        {
+            int32 Column = 0;
+            while (Column < Game.FogColumns)
+            {
+                const int32 First = Column;
+                const EFogCell Fog = Game.Fog[Row * Game.FogColumns + Column];
+                do { ++Column; }
+                while (Column < Game.FogColumns && Game.Fog[Row * Game.FogColumns + Column] == Fog);
+                if (Fog == EFogCell::Visible) { continue; }
+                const FLinearColor Shade = Fog == EFogCell::Unknown
+                    ? FLinearColor(.013f, .021f, .025f, 1)
+                    : FLinearColor(.015f, .023f, .028f, .68f);
+                Rect(X + First * CellWidth, Y + H - (Row + 1) * CellHeight,
+                     (Column - First) * CellWidth, CellHeight, Shade);
+            }
+        }
+    }
+
     if (bLarge)
     {
         const auto Zone = [&](const TCHAR* Name, FVector2D Point)
         {
+            if (bInRaid && Game.FogAt(Point) == EFogCell::Unknown) { return; }
             const FVector2D At = Plot(Point);
             Center(Name, At.X, At.Y, .82f, Ash);
         };
@@ -132,7 +162,8 @@ void AExpeditionHUD::Radar(const AExpeditionMode& Game, float X, float Y, float 
     }
     for (const FSite& Site : Game.Sites)
     {
-        if (Site.bUsed) { continue; }
+        if (Site.bUsed || (bInRaid && Site.Kind < ESite::Shuttle && Game.FogAt(Site.Position) == EFogCell::Unknown &&
+            !Game.CanSeePoint(Site.Position))) { continue; }
         const FVector2D At = Plot(Site.Position);
         if (Site.Kind >= ESite::Shuttle)
         {
@@ -153,11 +184,17 @@ void AExpeditionHUD::Radar(const AExpeditionMode& Game, float X, float Y, float 
         if (!Unit.Alive()) { continue; }
         const FVector2D At = Plot(Unit.Position);
         const float Radius = Index == Game.Active ? 5 : 3;
-        Rect(At.X - Radius, At.Y - Radius, Radius * 2, Radius * 2, Game.Loadouts[Index].Color);
+        const FLinearColor Color = Game.Loadouts[Index].Color;
+        Rect(At.X - Radius, At.Y - Radius, Radius * 2, Radius * 2, Color);
+        if (Index == Game.Active)
+        {
+            const FVector2D Facing(Unit.Facing.X, -Unit.Facing.Y);
+            Line(At + Facing * 5, At + Facing * 12, Color, 2);
+        }
     }
     for (const FUnit& Enemy : Game.Enemies)
     {
-        if (!Enemy.Alive() || !Game.IsScanned(Enemy)) { continue; }
+        if (!bInRaid || !Enemy.Alive() || !Game.CanSeePoint(Enemy.Position)) { continue; }
         const FVector2D At = Plot(Enemy.Position);
         Rect(At.X - 3, At.Y - 3, 6, 6, Red);
     }
@@ -167,10 +204,80 @@ void AExpeditionHUD::Radar(const AExpeditionMode& Game, float X, float Y, float 
     }
 }
 
+void AExpeditionHUD::DrawWorldFog(const AExpeditionMode& Game)
+{
+    const ULocalPlayer* LocalPlayer = PlayerOwner->GetLocalPlayer();
+    FSceneViewProjectionData Projection;
+    if (!LocalPlayer || !LocalPlayer->ViewportClient ||
+        !LocalPlayer->GetProjectionData(LocalPlayer->ViewportClient->Viewport, Projection))
+    {
+        return;
+    }
+    const FIntRect View = Projection.GetConstrainedViewRect();
+    const FMatrix ViewProjection = Projection.ComputeViewProjectionMatrix();
+    const int32 Stride = Game.FogColumns + 1;
+    TArray<FVector2D> Corners;
+    TBitArray<> Projectable(false, Stride * (Game.FogRows + 1));
+    Corners.SetNumUninitialized(Projectable.Num());
+    for (int32 Row = 0; Row <= Game.FogRows; ++Row)
+    {
+        for (int32 Column = 0; Column <= Game.FogColumns; ++Column)
+        {
+            const int32 Index = Row * Stride + Column;
+            const FVector Ground = Game.WorldPoint({Column * Game.FogCellSize, Row * Game.FogCellSize});
+            Projectable[Index] = FSceneView::ProjectWorldToScreen(Ground, View, ViewProjection, Corners[Index], true);
+        }
+    }
+
+    TArray<FCanvasUVTri> Triangles;
+    Triangles.Reserve(Game.Fog.Num());
+    for (int32 Row = 0; Row < Game.FogRows; ++Row)
+    {
+        for (int32 Column = 0; Column < Game.FogColumns; ++Column)
+        {
+            const EFogCell Cell = Game.Fog[Row * Game.FogColumns + Column];
+            if (Cell == EFogCell::Visible) { continue; }
+            const int32 A = Row * Stride + Column;
+            const int32 B = A + 1;
+            const int32 C = A + Stride + 1;
+            const int32 D = A + Stride;
+            if (!Projectable[A] || !Projectable[B] || !Projectable[C] || !Projectable[D]) { continue; }
+
+            FBox2D Bounds(ForceInit);
+            Bounds += Corners[A];
+            Bounds += Corners[B];
+            Bounds += Corners[C];
+            Bounds += Corners[D];
+            if (Bounds.Max.X < View.Min.X || Bounds.Min.X > View.Max.X ||
+                Bounds.Max.Y < View.Min.Y || Bounds.Min.Y > View.Max.Y) { continue; }
+            const FLinearColor Shade(.008f, .015f, .022f, Cell == EFogCell::Unknown ? .91f : .57f);
+            const auto Triangle = [&](int32 First, int32 Second, int32 Third)
+            {
+                FCanvasUVTri& Tri = Triangles.AddDefaulted_GetRef();
+                Tri.V0_Pos = Corners[First];
+                Tri.V1_Pos = Corners[Second];
+                Tri.V2_Pos = Corners[Third];
+                Tri.V0_UV = Tri.V1_UV = Tri.V2_UV = FVector2D::ZeroVector;
+                Tri.V0_Color = Tri.V1_Color = Tri.V2_Color = Shade;
+            };
+            Triangle(A, B, C);
+            Triangle(A, C, D);
+        }
+    }
+    if (!Triangles.IsEmpty())
+    {
+        FCanvasTriangleItem Item(Triangles, GWhiteTexture);
+        Item.BlendMode = SE_BLEND_Translucent;
+        Canvas->DrawItem(Item);
+    }
+}
+
 void AExpeditionHUD::Raid(const AExpeditionMode& Game)
 {
+    DrawWorldFog(Game);
     for (const FBeam& Beam : Game.Beams)
     {
+        if (!Game.CanSeePoint(Beam.Start)) { continue; }
         FVector2D Start, End;
         if (Locate(Game.WorldPoint(Beam.Start, 76), Start) && Locate(Game.WorldPoint(Beam.End, 70), End))
         {
@@ -183,7 +290,7 @@ void AExpeditionHUD::Raid(const AExpeditionMode& Game)
     for (int32 Index = 0; Index < Game.Sites.Num(); ++Index)
     {
         const FSite& Site = Game.Sites[Index];
-        if (Site.bUsed || FVector2D::Distance(Site.Position, Game.Squad[Game.Active].Position) > 1680) { continue; }
+        if (Site.bUsed || !Game.CanSeePoint(Site.Position)) { continue; }
         FVector2D At;
         if (!Locate(Game.WorldPoint(Site.Position, 133), At)) { continue; }
 
@@ -239,9 +346,7 @@ void AExpeditionHUD::Raid(const AExpeditionMode& Game)
     }
     for (const FUnit& Enemy : Game.Enemies)
     {
-        const FUnit& Player = Game.Squad[Game.Active];
-        if (!Enemy.Alive() || FVector2D::Distance(Enemy.Position, Player.Position) > 1700 ||
-            (Game.Trace(Player.Position, Enemy.Position) < 1 && !Game.IsScanned(Enemy))) { continue; }
+        if (!Enemy.Alive() || !Game.CanSeePoint(Enemy.Position)) { continue; }
         FVector2D At;
         if (Locate(Game.WorldPoint(Enemy.Position, 142), At))
         {

@@ -71,6 +71,9 @@ void AExpeditionMode::StartRaid()
     DebriefExit = ESite::Count;
     Shots = Switches = Orders = Kills = Survivors = 0;
     for (int32& Amount : Secured) { Amount = 0; }
+    Fog.Init(EFogCell::Unknown, FogColumns * FogRows);
+    UntilFogUpdate = 0;
+    RefreshVisibility(0);
     CameraFocus = Squad[Active].Position;
     Aim = CameraFocus + FVector2D(560, 0);
     Tell(TEXT("Задача: забрать археотех из архива и эвакуироваться."));
@@ -139,6 +142,12 @@ void AExpeditionMode::GiveOrder(EOrder Order, int32 Target)
     if (!Squad.IsValidIndex(Recipient) || Recipient == Active || !Squad[Recipient].Alive())
     {
         Tell(TEXT("Нет бойца, который может принять приказ."));
+        return;
+    }
+    if (Order == EOrder::Attack &&
+        (!Enemies.IsValidIndex(Target) || !Enemies[Target].Alive() || !CanSeePoint(Enemies[Target].Position)))
+    {
+        Tell(TEXT("Отряд не видит эту цель."));
         return;
     }
     FUnit& Unit = Squad[Recipient];
@@ -258,6 +267,7 @@ void AExpeditionMode::TickRaid(AExpeditionController& Controller, float Delta)
     TickExtraction(Delta);
     for (FUnit& Unit : Squad) { UpdateModel(Unit); }
     for (FUnit& Unit : Enemies) { UpdateModel(Unit); }
+    RefreshVisibility(Delta);
 }
 
 float AExpeditionMode::Burden(const FUnit& Unit) const

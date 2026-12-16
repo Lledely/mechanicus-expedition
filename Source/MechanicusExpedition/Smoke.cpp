@@ -29,6 +29,14 @@ void AExpeditionMode::RunRenderCheck()
         FScreenshotRequest::RequestScreenshot(Path, true, false);
     }), 2.8f, false);
 
+    FTimerHandle Map;
+    GetWorldTimerManager().SetTimer(Map, FTimerDelegate::CreateWeakLambda(this, [this]() { bMap = true; }), 3.1f, false);
+    FTimerHandle CaptureMap;
+    GetWorldTimerManager().SetTimer(CaptureMap, FTimerDelegate::CreateWeakLambda(this, []()
+    {
+        const FString Path = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("RenderCheck/FogMap.png"));
+        FScreenshotRequest::RequestScreenshot(Path, true, false);
+    }), 3.6f, false);
     FTimerHandle Exit;
     GetWorldTimerManager().SetTimer(Exit, FTimerDelegate::CreateWeakLambda(this, []()
     {
@@ -64,8 +72,8 @@ void AExpeditionMode::RunSmoke()
     Recipient = 1;
     GiveOrder(EOrder::Hold);
     Expect(Squad[1].Order == EOrder::Hold, TEXT("hold order"));
-    GiveOrder(EOrder::Attack, 2);
-    Expect(Squad[1].Order == EOrder::Attack && Squad[1].Target == 2, TEXT("attack order"));
+    GiveOrder(EOrder::Attack, 0);
+    Expect(Squad[1].Order == EOrder::Attack && Squad[1].Target == 0, TEXT("attack order"));
     GiveOrder(EOrder::Follow);
     Expect(Squad[1].Order == EOrder::Follow, TEXT("follow order"));
     const int32 Relic = static_cast<int32>(ESite::Relic);
@@ -213,6 +221,47 @@ void AExpeditionMode::RunSmoke()
     }
     Expect(Phase == EPhase::Debrief && !bSuccess && RaidNumber == PreviousRaid + 1 &&
            Survivors == 0 && Switches == 2, TEXT("live enemy fire kills all three, transfers control, and ends the raid"));
+
+    StartRaid();
+    const FVector2D NorthOfWall(2800, 2800);
+    const FVector2D SouthOfWall(2800, 2300);
+    for (FUnit& Unit : Squad)
+    {
+        Unit.Position = NorthOfWall;
+        Unit.Order = EOrder::Hold;
+    }
+    Enemies[0].Position = SouthOfWall;
+    Aim = SouthOfWall;
+    RefreshVisibility(.11f);
+    Expect(!CanSeePoint(SouthOfWall) && Enemies[0].Model->IsHidden() && FogAt(SouthOfWall) == EFogCell::Unknown,
+           TEXT("wall hides the enemy model and leaves the far side unexplored"));
+    GiveOrder(EOrder::Attack, 0);
+    Expect(EnemyUnderAim() == INDEX_NONE && Squad[1].Order == EOrder::Hold,
+           TEXT("an enemy in fog cannot be targeted by cursor or by an attack order"));
+    Squad[0].ScanTime = 6;
+    Expect(!CanSeePoint(SouthOfWall), TEXT("Auspex does not see through solid cover"));
+
+    Squad[1].Position = {3840, 2280};
+    RefreshVisibility(.11f);
+    Expect(CanSeePoint(SouthOfWall) && !Enemies[0].Model->IsHidden() && EnemyUnderAim() == 0 &&
+           FogAt(SouthOfWall) == EFogCell::Visible, TEXT("an ally peeking around the wall shares enemy visibility"));
+    GiveOrder(EOrder::Attack, 0);
+    Squad[1].Position = NorthOfWall;
+    RefreshVisibility(.11f);
+    TickCombat(.05f);
+    Expect(FogAt(SouthOfWall) == EFogCell::Explored && Enemies[0].Model->IsHidden() &&
+           EnemyUnderAim() == INDEX_NONE && Squad[1].Order == EOrder::Hold,
+           TEXT("losing visual contact keeps terrain memory but clears the enemy and tracking order"));
+
+    for (FUnit& Unit : Squad) { Unit.Position = {800, 3140}; }
+    const FVector2D DistantLane(2820, 3140);
+    Squad[0].ScanTime = 0;
+    Expect(!CanSeePoint(DistantLane), TEXT("normal squad vision has a range limit"));
+    Squad[0].ScanTime = 6;
+    Expect(CanSeePoint(DistantLane), TEXT("Auspex extends unobstructed vision"));
+    StartRaid();
+    Expect(FogAt(SouthOfWall) == EFogCell::Unknown && Squad[0].ScanTime == 0,
+           TEXT("exploration and scan buffs reset on a new raid"));
 
     UE_LOG(LogTemp, Display, TEXT("EXPEDITION_SMOKE %s"), bPassed ? TEXT("ALL PASSED") : TEXT("FAILED"));
     FPlatformMisc::RequestExitWithStatus(false, bPassed ? 0 : 1);

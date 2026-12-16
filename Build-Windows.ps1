@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory)]
     [string] $EngineRoot,
-    [string] $ArchiveDirectory = (Join-Path $PSScriptRoot 'Builds/Windows-0.2.0')
+    [string] $ArchiveDirectory = (Join-Path $PSScriptRoot 'Builds/Windows-0.3.0')
 )
 
 $ErrorActionPreference = 'Stop'

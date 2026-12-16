@@ -9,13 +9,12 @@ constexpr int32 SkillCount = static_cast<int32>(EAbility::Count);
 constexpr int32 SkillsPerMember = 3;
 constexpr int32 SlotsPerMember = 2;
 constexpr int32 MaxRank = 3;
-constexpr double ScanRange = 1900;
 }
 
 const FAbility AExpeditionMode::Abilities[SkillCount] = {
     {TEXT("Точный выстрел"), TEXT("Выстрел по цели под курсором. Ранг повышает урон."), 14},
     {TEXT("Дозор"), TEXT("Напарник временно стреляет сам. Ранг продлевает огонь."), 25},
-    {TEXT("Ауспекс"), TEXT("Показывает врагов сквозь стены. Ранг продлевает сканирование."), 23},
+    {TEXT("Ауспекс"), TEXT("Увеличивает дальность обзора до 26 м. Ранг продлевает эффект."), 23},
     {TEXT("Укрепление"), TEXT("Получает на 45% меньше урона. Ранг продлевает защиту."), 24},
     {TEXT("Огневое прикрытие"), TEXT("Напарник временно стреляет сам. Ранг продлевает огонь."), 25},
     {TEXT("Саморемонт"), TEXT("Восстанавливает корпус. Ранг увеличивает восстановление."), 42},
@@ -251,12 +250,4 @@ bool AExpeditionMode::ActivateSkill(int32 Member, int32 Slot)
         Unit.SupportTime > 0 && Member == Active ? TEXT(" действует, пока боец в роли напарника.") : TEXT("")));
     Play(ECue::Use);
     return true;
-}
-
-bool AExpeditionMode::IsScanned(const FUnit& Enemy) const
-{
-    return Squad.ContainsByPredicate([&](const FUnit& Unit)
-    {
-        return Unit.Alive() && Unit.ScanTime > 0 && FVector2D::DistSquared(Unit.Position, Enemy.Position) < FMath::Square(ScanRange);
-    });
 }

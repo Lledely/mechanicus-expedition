@@ -38,7 +38,7 @@ int32 AExpeditionMode::EnemyUnderAim(double Radius) const
     for (int32 Index = 0; Index < Enemies.Num(); ++Index)
     {
         const double Candidate = FVector2D::DistSquared(Aim, Enemies[Index].Position);
-        if (Enemies[Index].Alive() && Candidate < Distance)
+        if (Enemies[Index].Alive() && Candidate < Distance && CanSeePoint(Enemies[Index].Position))
         {
             Distance = Candidate;
             Best = Index;
@@ -147,7 +147,8 @@ void AExpeditionMode::TickCombat(float Delta)
         }
         if (Unit.Order == EOrder::Attack)
         {
-            if (!Enemies.IsValidIndex(Unit.Target) || !Enemies[Unit.Target].Alive())
+            if (!Enemies.IsValidIndex(Unit.Target) || !Enemies[Unit.Target].Alive() ||
+                !CanSeePoint(Enemies[Unit.Target].Position))
             {
                 Unit.Order = EOrder::Hold;
             }
